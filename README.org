@@ -420,7 +420,8 @@ Useful utilities and developer packages:
          net-misc/openssh \
          app-admin/stow \
          app-misc/fastfetch \
-         app-portage/gentoolkit 
+         app-portage/gentoolkit \
+	 app-admin/eclean-kernel
 
   emerge -aqv app-editors/emacs \
          dev-util/bear \
@@ -444,3 +445,36 @@ Change consolefont:
   rc-update add consolefont boot
 #+end_src
 
+** Cleaning
+
+Check disk space:
+
+#+begin_src bash
+  df -hT /dev/main/*
+#+end_src
+
+Look for unnecessary packages:
+
+#+begin_src bash
+  cat /var/lib/portabe/world
+#+end_src
+
+Uninstall unnecessary packages:
+
+#+begin_src bash
+  emerge --deselect <some_packages...>
+#+end_src
+
+Delete removed pacakges and dist-files
+(do it after each global update) and
+old kernels:
+
+#+begin_src bash
+  emerge -avp --depclean
+  emerge -av --depclean
+
+  eclean-dsit -d # --deep
+
+  eclean-kernel -pn3
+  eclean-kernel -n3 # keep 3 latest
+#+end_src
