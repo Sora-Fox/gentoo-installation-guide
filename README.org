@@ -2,7 +2,14 @@
 #+author: Fox
 
 ** Foreword
-This is an installation guide for Gentoo on AMD64 with UEFI, LVM on top of LUKS, the distribution kernel, OpenRC, Dracut, and GRUB.
+
+Installation guide for Gentoo on AMD64: UEFI, LVM on top of LUKS, distribution
+kernel, OpenRC, Dracut, GRUB.
+
+Placeholders used below: ~/dev/nvme0n1~ (disk), ~cheesecake~ (LUKS mapper),
+~main~ (volume group), ~larry~ (user), ~wlp2s0~ (Wi-Fi interface).
+Check yours before copying commands.
+
 
 *Sources*:
 - [[https://wiki.gentoo.org/wiki/Handbook:AMD64][Gentoo AMD64 Handbook]]
@@ -21,7 +28,8 @@ Prefer a wired Ethernet connection; the network is usually configured automatica
 
 #+begin_src shell
   ping -c3 1.1.1.1
-  ping -c3 gentoo.org 
+  ping -c3 gentoo.org
+
 #+end_src
 
 If using Wi‑Fi, configure wpa_supplicant/NetworkManager.
@@ -60,23 +68,24 @@ Use the ~-T small~ option when creating an ext4 filesystem on a small partition 
 
 #+begin_src shell
   mkfs.vfat -F 32 /dev/nvme0n1p1
-  mkfs.ext4 -T small /dev/nvme0n1p2 -L bootfs
-  mkfs.ext4 /dev/main/root -L rootfs
-  mkfs.ext4 /dev/main/home -L homefs
-  mkswap    /dev/main/swap -L swapfs
+  mkfs.ext4 -L bootfs -T small /dev/nvme0n1p2
+  mkfs.ext4 -L rootfs /dev/main/root
+  mkfs.ext4 -L homefs /dev/main/home
+  mkswap    -L swapfs /dev/main/swap
 #+end_src
 
 #+begin_src shell
   swapon -L swapfs
-  mount -L rootfs /mnt/gentoo
+  mount  -L rootfs /mnt/gentoo
 #+end_src
 
 ** Installing the Gentoo installation files 
 
 #+begin_src shell
   cd /mnt/gentoo
-  date 123123591999 # MMDDhhmmYYYY (Month, Day, hour, minute and Year)
   chronyd -q
+  # or use date instead:
+  date 123123591999 # MMDDhhmmYYYY (Month, Day, hour, minute and Year)
 #+end_src
 
 Use a desktop stage if you prefer a preconfigured desktop toolchain (contains LLVM, Rust, etc.).
@@ -96,9 +105,10 @@ Edit ~/mnt/gentoo/etc/portage/make.conf~ before building packages. Example:
   CFLAGS="${COMMON_FLAGS}"
   CXXFLAGS="${COMMON_FLAGS}"
   RUSTFLAGS="-C target-cpu=native"
-  MAKEOPTS="-j8"
+  MAKEOPTS="-j8" # up to the number of threads; about 2G RAM per job
   GRUB_PLATFORMS="efi-64"
-  USE="bluetooth"
+  VIDEO_CARDS="amdgpu radeonsi"   # or "intel", or "nvidia"
+  USE="bluetooth dist-kernel"
   PORTAGE_SCHEDULING_POLICY="idle"
   PORTAGE_NICENESS="15"
 #+end_src
@@ -152,11 +162,12 @@ Set CPU and common flags and update world:
 Timezone and locales:
 
 #+begin_src shell
-  ln -sf ../usr/share/zoneinfo/America/Los_Angeles /etc/localtime
+  ln -sf ../usr/share/zoneinfo/America/Los_Angeles /etc/localtime   # your zone
   echo "en_US.UTF-8 UTF-8" >> /etc/locale.gen
   locale-gen
-  eselect locale list
-  eselect locale set 4 # en_US.utf8
+  # eselect locale list
+  # eselect locale set 4 # en_US.utf8
+  eselect locale set en_US.utf8
   env-update && source /etc/profile && export PS1="(chroot) ${PS1}"
 #+end_src
 
@@ -277,8 +288,10 @@ Exit and reboot:
 #+begin_src shell
   exit
   cd
-  umount -R /mnt/gentoo
   swapoff -a
+  umount -R /mnt/gentoo
+  vgchange -an main
+  cryptsetup close cheesecake
   reboot
 #+end_src
 
@@ -296,8 +309,17 @@ After first login remove the stage tarball and install user packages and shells:
 
   useradd -m -G users,wheel,audio,video -s /bin/zsh larry
   passwd larry
-  EDITOR=vim visudo
+  EDITOR=vim visudo   # add: larry ALL=(root:root) ALL
 #+end_src
+
+** LUKS header backup
+A damaged LUKS header means losing all data. Store the backup *off this disk*
+and keep it private.
+
+#+begin_src shell
+  cryptsetup luksHeaderBackup /dev/nvme0n1p3 --header-backup-file /root/luks-header.img
+#+end_src
+
 
 ** X11, dwm and user environment
 
@@ -433,6 +455,32 @@ Useful utilities and developer packages:
          llvm-core/lldb
 #+end_src
 
+** Update
+
+#+begin_src shell
+  emerge --sync
+  eselect news read        # read before updating
+  emerge -avuDN @world
+  dispatch-conf            # merge config updates
+  emerge @preserved-rebuild
+#+end_src
+
+** Cleaning
+
+#+begin_src shell
+  df -hT /dev/main/*
+  du -xsh /* 2>/dev/null | sort -hr | head -n5
+
+  cat /var/lib/portage/world
+  emerge --deselect <packages>
+  emerge -avc              # read the list before confirming
+  eclean-dist -d
+  eclean-kernel -n3        # keep 3 latest
+  grub-mkconfig -o /boot/grub/grub.cfg
+  emerge @preserved-rebuild
+  revdep-rebuild
+#+end_src
+
 ** Miscellaneous
 
 Change consolefont:
@@ -447,48 +495,6 @@ Change consolefont:
 
   # Use font earlier with kernel option:
   echo 'kernel_cmdline+=" rd.vconsole.font=ter-u24n "' | sudo tee -a /etc/dracut.conf.d/00-consolefont.conf
-#+end_src
-
-** Cleaning
-
-Check disk space:
-
-#+begin_src bash
-  df -hT /dev/main/*
-  du -sh /* | sort -hr | head -n5
-#+end_src
-
-Look for unnecessary packages:
-
-#+begin_src bash
-  cat /var/lib/portage/world
-#+end_src
-
-Uninstall unnecessary packages:
-
-#+begin_src bash
-  emerge --deselect <some_packages...>
-#+end_src
-
-Delete removed pacakges and dist-files
-(do it after each global update) and
-old kernels:
-
-#+begin_src bash
-  emerge -avp --depclean
-  emerge -av --depclean
-
-  eclean-dist -d # --deep
-
-  eclean-kernel -pn3
-  eclean-kernel -n3 # keep 3 latest
-#+end_src
-
-Check that dependencies are fine:
-
-#+begin_src bash
-  emerge @preserved-rebuild
-  revdep-rebuild
 #+end_src
 
 ** Grub theme
