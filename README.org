@@ -14,6 +14,7 @@ This is an installation guide for Gentoo on AMD64 with UEFI, LVM on top of LUKS,
 - [[https://wiki.gentoo.org/wiki/Dwm][dwm]]
 - [[https://wiki.gentoo.org/wiki/PipeWire][PipeWire]]
 - [[https://wiki.gentoo.org/wiki/Bluetooth][Bluetooth]]
+- [[https://wiki.gentoo.org/wiki/Eclean][Eclean]]
 
 ** Configuring the network
 Prefer a wired Ethernet connection; the network is usually configured automatically. Verify connectivity:
@@ -38,7 +39,7 @@ If using Wi‑Fi, configure wpa_supplicant/NetworkManager.
 | /dev/nvme0n1p2 | 1024M | Linux Filesystem |
 | /dev/nvme0n1p3 | Rest  | Linux Filesystem |
 
-Replace ~cheesecake with~ a descriptive mapper name. Use ~/dev/mapper/cheesecake~ in subsequent LVM commands.
+Replace ~cheesecake~ with a descriptive mapper name. Use ~/dev/mapper/cheesecake~ in subsequent LVM commands.
 
 #+begin_src shell
   cryptsetup luksFormat /dev/nvme0n1p3
@@ -320,10 +321,10 @@ Install X11 and user applications:
   cd dwm && make install -j5
 #+end_src
 
-Example ~${HOME}/.xinirc~ (executable):
+Example ~${HOME}/.xinitrc~ (executable):
 
 #+begin_src conf
-  # ~/.xinirc
+  # ~/.xinitrc
   # must be executable
   exec dbus-launch --sh-syntax --exit-with-session dwm
 #+end_src
@@ -400,7 +401,7 @@ Bluetooth:
 PipeWire (sound server):
 
 #+begin_src shell
-  echo "media-video/pipewire sound-server" >> /ect/portage/package.use/pipewire
+  echo "media-video/pipewire sound-server" >> /etc/portage/package.use/pipewire
   emerge -aqv media-video/pipewire media-video/wireplumber
   emerge -avq media-sound/pavucontrol-qt # GUI settings
 #+end_src
@@ -443,6 +444,9 @@ Change consolefont:
   find /usr/share/consolefonts -name "ter*" -type f # choose font or apply temporary via setfont ter-u24n
   echo consolefont="ter-u24n" >> /etc/conf.d/consolefont
   rc-update add consolefont boot
+
+  # Use font earlier with kernel option:
+  echo 'kernel_cmdline+=" rd.vconsole.font=ter-u24n "' | sudo tee -a /etc/dracut.conf.d/00-consolefont.conf
 #+end_src
 
 ** Cleaning
@@ -451,12 +455,13 @@ Check disk space:
 
 #+begin_src bash
   df -hT /dev/main/*
+  du -sh /* | sort -hr | head -n5
 #+end_src
 
 Look for unnecessary packages:
 
 #+begin_src bash
-  cat /var/lib/portabe/world
+  cat /var/lib/portage/world
 #+end_src
 
 Uninstall unnecessary packages:
@@ -473,8 +478,25 @@ old kernels:
   emerge -avp --depclean
   emerge -av --depclean
 
-  eclean-dsit -d # --deep
+  eclean-dist -d # --deep
 
   eclean-kernel -pn3
   eclean-kernel -n3 # keep 3 latest
+#+end_src
+
+Check that dependencies are fine:
+
+#+begin_src bash
+  emerge @preserved-rebuild
+  revdep-rebuild
+#+end_src
+
+** Grub theme
+
+Download and unpack theme into ~/boot/grub/themes~
+
+Add theme to grub config:
+
+#+begin_src bash
+  echo 'GRUB_THEME="/boot/grub/themes/your_theme_name/theme.txt"' | sudo tee -a /etc/default/grub
 #+end_src
